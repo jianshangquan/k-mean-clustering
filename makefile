@@ -4,7 +4,7 @@ N_CLUSTERS ?= 4
 MAX_ITERS ?= 100
 SEED ?= 42
 
-.PHONY: install data run notebook clean
+.PHONY: install data run explain notebook clean
 
 install:
 	$(PYTHON) -m pip install -r requirements.txt
@@ -14,6 +14,9 @@ data:
 
 run:
 	$(PYTHON) src/main.py run --n-clusters $(N_CLUSTERS) --max-iters $(MAX_ITERS) --seed $(SEED)
+
+explain:
+	$(PYTHON) src/main.py explain
 
 notebook:
 	jupyter notebook jupyter-notebook/kmeans.ipynb

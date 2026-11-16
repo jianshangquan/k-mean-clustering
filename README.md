@@ -51,6 +51,15 @@ Interactive walkthrough of data → fit → plots → elbow sweep → one manual
 
 ## Explain
 
+Print the Burmese guide in the terminal:
+
+```bash
+make explain
+# or: python3 src/main.py explain
+```
+
+Guides on disk:
+
 - English: [`explain/en/EXPLAIN.md`](explain/en/EXPLAIN.md)
 - 中文: [`explain/cn/EXPLAIN.md`](explain/cn/EXPLAIN.md)
 - မြန်မာ: [`explain/mm/EXPLAIN.md`](explain/mm/EXPLAIN.md)
