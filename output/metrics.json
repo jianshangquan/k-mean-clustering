@@ -1,9 +1,0 @@
-{
-  "k": 4,
-  "n_samples": 600,
-  "n_features": 2,
-  "n_iters": 3,
-  "inertia": 665.391357421875,
-  "tol": 0.0001,
-  "seed": 42
-}

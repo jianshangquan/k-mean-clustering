@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import torch
 
 from config import (
@@ -15,6 +16,9 @@ from config import (
     SEED,
 )
 
+BLOBS_CSV = "blobs.csv"
+CENTERS_CSV = "centers.csv"
+
 
 def generate_blobs(
     n_samples: int = N_SAMPLES,
@@ -23,7 +27,13 @@ def generate_blobs(
     cluster_std: float = CLUSTER_STD,
     seed: int = SEED,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Return (X, true_labels, true_centers)."""
+    """Return (X, true_labels, true_centers).
+
+    Shapes:
+      X:       (n_samples, n_features)
+      labels:  (n_samples,)
+      centers: (n_clusters, n_features)
+    """
     g = torch.Generator().manual_seed(seed)
 
     # Spread true centers in a rough circle
@@ -41,16 +51,23 @@ def generate_blobs(
 
     chunks: list[torch.Tensor] = []
     labels: list[torch.Tensor] = []
-    for k, count in enumerate(counts):
+    for cluster_idx, count in enumerate(counts):
         noise = torch.randn(count, n_features, generator=g) * cluster_std
-        chunks.append(centers[k] + noise)
-        labels.append(torch.full((count,), k, dtype=torch.long))
+        chunks.append(centers[cluster_idx] + noise)
+        labels.append(torch.full((count,), cluster_idx, dtype=torch.long))
 
     X = torch.cat(chunks, dim=0)
     y = torch.cat(labels, dim=0)
 
     perm = torch.randperm(n_samples, generator=g)
     return X[perm], y[perm], centers
+
+
+def _feature_header(n_features: int, *, with_label: bool) -> str:
+    cols = [f"x{i}" for i in range(n_features)]
+    if with_label:
+        cols.append("label")
+    return ",".join(cols)
 
 
 def save_dataset(
@@ -60,25 +77,58 @@ def save_dataset(
     path: Path | None = None,
 ) -> Path:
     DATASET_DIR.mkdir(parents=True, exist_ok=True)
-    path = path or (DATASET_DIR / "blobs.pt")
-    torch.save({"X": X, "y": y, "centers": centers}, path)
+    path = path or (DATASET_DIR / BLOBS_CSV)
+    centers_path = path.with_name(CENTERS_CSV)
+
+    n_features = X.shape[1]
+    blobs = np.column_stack([X.numpy(), y.numpy()])
+    np.savetxt(
+        path,
+        blobs,
+        delimiter=",",
+        header=_feature_header(n_features, with_label=True),
+        comments="",
+        fmt=["%.6f"] * n_features + ["%d"],
+    )
+    np.savetxt(
+        centers_path,
+        centers.numpy(),
+        delimiter=",",
+        header=_feature_header(n_features, with_label=False),
+        comments="",
+        fmt="%.6f",
+    )
     return path
 
 
 def load_dataset(path: Path | None = None) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    path = path or (DATASET_DIR / "blobs.pt")
+    path = path or (DATASET_DIR / BLOBS_CSV)
+    centers_path = path.with_name(CENTERS_CSV)
     if not path.exists():
         raise FileNotFoundError(f"Dataset not found: {path}. Run `make data` first.")
-    payload = torch.load(path, weights_only=True)
-    return payload["X"], payload["y"], payload["centers"]
+    if not centers_path.exists():
+        raise FileNotFoundError(f"Centers not found: {centers_path}. Run `make data` first.")
+
+    blobs = np.loadtxt(path, delimiter=",", skiprows=1)
+    centers = np.loadtxt(centers_path, delimiter=",", skiprows=1)
+    if blobs.ndim == 1:
+        blobs = blobs.reshape(1, -1)
+    if centers.ndim == 1:
+        centers = centers.reshape(1, -1)
+
+    X = torch.from_numpy(blobs[:, :-1]).float()
+    y = torch.from_numpy(blobs[:, -1]).long()
+    centers_t = torch.from_numpy(centers).float()
+    return X, y, centers_t
 
 
 def ensure_dataset(
     force: bool = False,
     **kwargs,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    path = DATASET_DIR / "blobs.pt"
-    if path.exists() and not force:
+    path = DATASET_DIR / BLOBS_CSV
+    centers_path = DATASET_DIR / CENTERS_CSV
+    if path.exists() and centers_path.exists() and not force:
         return load_dataset(path)
     X, y, centers = generate_blobs(**kwargs)
     save_dataset(X, y, centers, path)

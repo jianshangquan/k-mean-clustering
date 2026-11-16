@@ -12,6 +12,6 @@ CLUSTER_STD = 0.75
 SEED = 42
 
 # K-means defaults
-K = 4
+N_CLUSTERS = 4
 MAX_ITERS = 100
 TOL = 1e-4

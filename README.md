@@ -3,7 +3,10 @@
 Lloyd’s k-means on tensors: assign → mean update → repeat until centroids stop moving.
 
 ```text
-X (N, D)  →  dists to K centroids  →  labels  →  new centroids = mean(points in cluster)
+X (n_samples, n_features)
+  → distances to n_clusters centroids
+  → labels
+  → new centroids = mean(points in each cluster)
 ```
 
 ## Setup
@@ -21,14 +24,14 @@ make data
 # or: python3 src/main.py data --force
 ```
 
-Writes `dataset/blobs.pt` (synthetic 2D blobs).
+Writes `dataset/blobs.csv` + `dataset/centers.csv` (synthetic 2D blobs).
 
 ## Run clustering
 
 ```bash
 make run
-make run K=3 MAX_ITERS=50 SEED=0
-# or: python3 src/main.py run --k 4
+make run N_CLUSTERS=3 MAX_ITERS=50 SEED=0
+# or: python3 src/main.py run --n-clusters 4
 ```
 
 Writes:
@@ -46,6 +49,12 @@ jupyter notebook jupyter-notebook/kmeans.ipynb
 
 Interactive walkthrough of data → fit → plots → elbow sweep → one manual iteration.
 
+## Explain
+
+- English: [`explain/en/EXPLAIN.md`](explain/en/EXPLAIN.md)
+- 中文: [`explain/cn/EXPLAIN.md`](explain/cn/EXPLAIN.md)
+- မြန်မာ: [`explain/mm/EXPLAIN.md`](explain/mm/EXPLAIN.md)
+
 ## Clean
 
 ```bash
@@ -62,5 +71,6 @@ make clean
 | `src/main.py` | `data` / `run` CLI |
 | `src/config.py` | default paths and hyperparameters |
 | `jupyter-notebook/kmeans.ipynb` | interactive demo |
-| `dataset/` | `blobs.pt` |
+| `explain/{en,cn,mm}/EXPLAIN.md` | how it works |
+| `dataset/` | `blobs.csv`, `centers.csv` |
 | `output/` | plots and metrics |

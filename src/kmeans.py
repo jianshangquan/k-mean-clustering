@@ -27,32 +27,37 @@ class KMeans:
         self.history_: list[float] = []
 
     def _init_centroids(self, X: torch.Tensor) -> torch.Tensor:
-        n = X.shape[0]
+        n_samples = X.shape[0]
         generator = torch.Generator(device=X.device)
         if self.seed is not None:
             generator.manual_seed(self.seed)
-        indices = torch.randperm(n, generator=generator, device=X.device)[: self.n_clusters]
+        indices = torch.randperm(n_samples, generator=generator, device=X.device)[
+            : self.n_clusters
+        ]
         return X[indices].clone()
 
     @staticmethod
     def _pairwise_sq_dists(X: torch.Tensor, centroids: torch.Tensor) -> torch.Tensor:
-        # (N, 1, D) - (1, K, D) -> (N, K)
+        # (n_samples, 1, n_features) - (1, n_clusters, n_features)
+        # → (n_samples, n_clusters)
         return ((X.unsqueeze(1) - centroids.unsqueeze(0)) ** 2).sum(dim=-1)
 
     def _update_centroids(
         self, X: torch.Tensor, labels: torch.Tensor, centroids: torch.Tensor
     ) -> torch.Tensor:
         new_centroids = centroids.clone()
-        for k in range(self.n_clusters):
-            mask = labels == k
+        for cluster_idx in range(self.n_clusters):
+            mask = labels == cluster_idx
             if mask.any():
-                new_centroids[k] = X[mask].mean(dim=0)
+                new_centroids[cluster_idx] = X[mask].mean(dim=0)
             # empty cluster: keep previous centroid
         return new_centroids
 
     def fit(self, X: torch.Tensor) -> "KMeans":
         if X.ndim != 2:
-            raise ValueError(f"X must be 2D (N, D), got shape {tuple(X.shape)}")
+            raise ValueError(
+                f"X must be 2D (n_samples, n_features), got shape {tuple(X.shape)}"
+            )
         if X.shape[0] < self.n_clusters:
             raise ValueError("Need at least n_clusters samples")
 
