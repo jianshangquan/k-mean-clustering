@@ -1,0 +1,9 @@
+{
+  "n_clusters": 4,
+  "n_samples": 600,
+  "n_features": 2,
+  "n_iterations": 5,
+  "inertia": 671.8378193807937,
+  "tolerance": 0.0001,
+  "seed": 42
+}
