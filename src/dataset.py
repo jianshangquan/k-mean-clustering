@@ -1,15 +1,18 @@
-"""Generate and load 2D blob datasets for k-means demos.
+"""Create / load synthetic blob data as plain JS-like arrays.
 
-synthetic Gaussian blob များ ထုတ် → CSV သိမ်း / ဖတ်။
-true labels သည် k-means လေ့ကျင့်ရန် မဟုတ် — ပုံဆွဲ နှိုင်းယှဉ်ရန်သာ။
+Point shape (JS):
+  type Point = number[];          // e.g. [x0, x1]
+  type Points = Point[];          // e.g. [[0.1, 2.3], ...]
+
+We save CSV so you can open it in Excel / Numbers too.
 """
 
 from __future__ import annotations
 
+import csv
+import math
+import random
 from pathlib import Path
-
-import numpy as np
-import torch
 
 from config import (
     CLUSTER_STD,
@@ -20,8 +23,8 @@ from config import (
     SEED,
 )
 
-BLOBS_CSV = "blobs.csv"  # အမှတ်များ + label
-CENTERS_CSV = "centers.csv"  # စစ်မှန် generating centers
+BLOBS_CSV = "blobs.csv"  # points + label
+CENTERS_CSV = "centers.csv"  # true generating centers
 
 
 def generate_blobs(
@@ -30,119 +33,170 @@ def generate_blobs(
     n_clusters: int = N_TRUE_CLUSTERS,
     cluster_std: float = CLUSTER_STD,
     seed: int = SEED,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Gaussian blob များ ထုတ်ပြီး (X, true_labels, true_centers) ပြန်ပေးသည်။
+) -> tuple[list[list[float]], list[int], list[list[float]]]:
+    """Make Gaussian blobs and return (points, trueLabels, trueCenters).
 
-    ပုံသဏ္ဍာန် —
-      X:       (n_samples, n_features)
-      labels:  (n_samples,)
-      centers: (n_clusters, n_features)
+    JS return shape:
+      {
+        points: number[][],   // length = n_samples
+        labels: number[],     // true blob id (for plotting only)
+        centers: number[][],  // length = n_clusters
+      }
     """
-    g = torch.Generator().manual_seed(seed)
+    rng = random.Random(seed)
 
-    # true centers ကို စက်ဝိုင်းပေါ်တွင် ညီညီခွဲထား (2D အတွက် သင့်တော်)
-    angles = torch.linspace(0, 2 * torch.pi, n_clusters + 1)[:-1]
+    # place centers evenly on a circle (nice 2D layout)
+    # JS: for (let i = 0; i < nClusters; i++) angle = 2*Math.PI*i/nClusters
+    centers: list[list[float]] = []
     radius = 4.0
-    centers = torch.stack([
-        radius * torch.cos(angles), 
-        radius * torch.sin(angles)
-    ], dim=1)
-    # n_features > 2 ဆိုလျှင် အပို dimension များကို ကျပန်း pad
-    if n_features > 2:
-        pad = torch.randn(n_clusters, n_features - 2, generator=g) * 0.5
-        centers = torch.cat([centers, pad], dim=1)
-    centers = centers[:, :n_features]
+    for i in range(n_clusters):
+        angle = 2 * math.pi * i / n_clusters
+        center = [radius * math.cos(angle), radius * math.sin(angle)]
 
-    # အမှတ်များကို cluster တိုင်းသို့ မျှတစွာ ခွဲဝေ
+        # if more than 2 features, pad with small random noise dims
+        if n_features > 2:
+            for _ in range(n_features - 2):
+                center.append(rng.gauss(0.0, 0.5))
+
+        centers.append(center[:n_features])
+
+    # split samples across clusters as evenly as possible
+    # JS: const base = Math.floor(nSamples / nClusters)
     counts = [n_samples // n_clusters] * n_clusters
-    for i in range(n_samples % n_clusters):
+    leftover = n_samples % n_clusters
+    for i in range(leftover):
         counts[i] += 1
 
-    chunks: list[torch.Tensor] = []
-    labels: list[torch.Tensor] = []
-    for cluster_idx, count in enumerate[int](counts):
-        # point = center + Normal(0, cluster_std²)
-        noise = torch.randn(count, n_features, generator=g) * cluster_std
-        chunks.append(centers[cluster_idx] + noise)
-        labels.append(torch.full((count,), cluster_idx, dtype=torch.long))
+    points: list[list[float]] = []
+    labels: list[int] = []
 
-    X = torch.cat(chunks, dim=0)
-    y = torch.cat(labels, dim=0)
+    for cluster_idx in range(n_clusters):
+        count = counts[cluster_idx]
+        for _ in range(count):
+            # point = center + Normal(0, cluster_std)
+            point: list[float] = []
+            for feature_idx in range(n_features):
+                noise = rng.gauss(0.0, cluster_std)
+                point.append(centers[cluster_idx][feature_idx] + noise)
+            points.append(point)
+            labels.append(cluster_idx)
 
-    # အတန်းအစီအစဉ် ရောမွှေ (cluster တုံးမဖြစ်စေရန်)
-    perm = torch.randperm(n_samples, generator=g)
-    return X[perm], y[perm], centers
+    # shuffle so clusters are not contiguous in the array
+    # JS: shuffle indices, then remap
+    order = list(range(n_samples))
+    rng.shuffle(order)
+
+    shuffled_points: list[list[float]] = []
+    shuffled_labels: list[int] = []
+    for i in order:
+        shuffled_points.append(points[i])
+        shuffled_labels.append(labels[i])
+
+    return shuffled_points, shuffled_labels, centers
 
 
-def _feature_header(n_features: int, *, with_label: bool) -> str:
-    """CSV header — x0,x1,... (+ label optional)။"""
-    cols = [f"x{i}" for i in range(n_features)]
+def _feature_header(n_features: int, with_label: bool) -> list[str]:
+    # JS: Array.from({length: nFeatures}, (_, i) => `x${i}`)
+    cols: list[str] = []
+    for i in range(n_features):
+        cols.append(f"x{i}")
     if with_label:
         cols.append("label")
-    return ",".join(cols)
+    return cols
 
 
 def save_dataset(
-    X: torch.Tensor,
-    y: torch.Tensor,
-    centers: torch.Tensor,
+    points: list[list[float]],
+    labels: list[int],
+    centers: list[list[float]],
     path: Path | None = None,
 ) -> Path:
-    """အမှတ်+label → blobs.csv၊ true centers → centers.csv။"""
+    """Write points+labels to blobs.csv and centers to centers.csv."""
     DATASET_DIR.mkdir(parents=True, exist_ok=True)
     path = path or (DATASET_DIR / BLOBS_CSV)
     centers_path = path.with_name(CENTERS_CSV)
 
-    n_features = X.shape[1]
-    blobs = np.column_stack([X.numpy(), y.numpy()])
-    np.savetxt(
-        path,
-        blobs,
-        delimiter=",",
-        header=_feature_header(n_features, with_label=True),
-        comments="",
-        fmt=["%.6f"] * n_features + ["%d"],
-    )
-    np.savetxt(
-        centers_path,
-        centers.numpy(),
-        delimiter=",",
-        header=_feature_header(n_features, with_label=False),
-        comments="",
-        fmt="%.6f",
-    )
+    n_features = len(points[0])
+
+    with path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(_feature_header(n_features, with_label=True))
+        for i in range(len(points)):
+            row: list[str | int] = []
+            for value in points[i]:
+                row.append(f"{value:.6f}")
+            row.append(labels[i])
+            writer.writerow(row)
+
+    with centers_path.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(_feature_header(n_features, with_label=False))
+        for center in centers:
+            row = [f"{value:.6f}" for value in center]
+            writer.writerow(row)
+
     return path
 
 
-def load_dataset(path: Path | None = None) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """CSV နှစ်ဖိုင်မှ (X, y, centers) ပြန်ဖတ်သည်။"""
+def load_dataset(
+    path: Path | None = None,
+) -> tuple[list[list[float]], list[int], list[list[float]]]:
+    """Read CSV files back into arrays (like JSON.parse, but for CSV)."""
     path = path or (DATASET_DIR / BLOBS_CSV)
     centers_path = path.with_name(CENTERS_CSV)
+
     if not path.exists():
         raise FileNotFoundError(f"Dataset not found: {path}. Run `make data` first.")
     if not centers_path.exists():
         raise FileNotFoundError(f"Centers not found: {centers_path}. Run `make data` first.")
 
-    blobs = np.loadtxt(path, delimiter=",", skiprows=1)
-    centers = np.loadtxt(centers_path, delimiter=",", skiprows=1)
-    # အတန်းတစ်ကြောင်းသာ ရှိလျှင် 1D → 2D
-    if blobs.ndim == 1:
-        blobs = blobs.reshape(1, -1)
-    if centers.ndim == 1:
-        centers = centers.reshape(1, -1)
+    with path.open(encoding="utf-8", newline="") as file:
+        rows = list(csv.reader(file))
+    if len(rows) < 2:
+        raise ValueError(f"Dataset is empty: {path}")
 
-    X = torch.from_numpy(blobs[:, :-1]).float()  # feature ကော်လံများ
-    y = torch.from_numpy(blobs[:, -1]).long()  # နောက်ဆုံးကော်လံ = label
-    centers_t = torch.from_numpy(centers).float()
-    return X, y, centers_t
+    points: list[list[float]] = []
+    labels: list[int] = []
+    for row in rows[1:]:  # skip header
+        point: list[float] = []
+        for value in row[:-1]:
+            point.append(float(value))
+        points.append(point)
+        labels.append(int(float(row[-1])))
+
+    with centers_path.open(encoding="utf-8", newline="") as file:
+        center_rows = list(csv.reader(file))
+    if len(center_rows) < 2:
+        raise ValueError(f"Centers file is empty: {centers_path}")
+
+    centers: list[list[float]] = []
+    for row in center_rows[1:]:
+        center: list[float] = []
+        for value in row:
+            center.append(float(value))
+        centers.append(center)
+
+    return points, labels, centers
 
 
-def ensure_dataset(force: bool = False, **kwargs) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """CSV ရှိပြီး force မဟုတ် → ဖတ်; မဟုတ်ရင် ထုတ်ပြီး သိမ်း။"""
+def ensure_dataset(
+    force: bool = False,
+    **kwargs,
+) -> tuple[list[list[float]], list[int], list[list[float]]]:
+    """If CSV exists and force=false -> load; else generate + save.
+
+    JS idea:
+      if (fs.existsSync(path) && !force) return load();
+      const data = generate();
+      save(data);
+      return data;
+    """
     path = DATASET_DIR / BLOBS_CSV
     centers_path = DATASET_DIR / CENTERS_CSV
+
     if path.exists() and centers_path.exists() and not force:
         return load_dataset(path)
-    X, y, centers = generate_blobs(**kwargs)
-    save_dataset(X, y, centers, path)
-    return X, y, centers
+
+    points, labels, centers = generate_blobs(**kwargs)
+    save_dataset(points, labels, centers, path)
+    return points, labels, centers

@@ -1,7 +1,7 @@
-# K-means (PyTorch) — အဆင့်ဆင့် အပြည့်အစုံ ရှင်းလင်းချက်
+# K-means (pure Python) — အဆင့်ဆင့် အပြည့်အစုံ ရှင်းလင်းချက်
 
 ဤစာရွက်သည် ဤ repo လုပ်ပုံကို **တိတိကျကျ** လိုက်ရှင်းသည်။  
-synthetic blob များ → PyTorch Lloyd k-means → ပုံ / metrics။
+synthetic blob များ → pure-Python Lloyd k-means → ပုံ / metrics။
 
 **Unsupervised clustering** ဖြစ်သည် — လေ့ကျင့်ရန် class label မလို။  
 dataset ထဲရှိ true label များသည် *ပုံဆွဲကြည့်ရန်* သာ (blob များကို ပြန်ရှာနိုင်သလား)။
@@ -20,7 +20,7 @@ dataset ထဲရှိ true label များသည် *ပုံဆွဲက�
 | `n_features` | အမှတ်တစ်ခုကို ဂဏန်း ဘယ်နှစ်လုံးဖြင့် ဖော်ပြသလဲ (ကော်လံ / dimension) | `2` |
 | `n_clusters` | algorithm က အုပ်စု ဘယ်နှစ်ခု ရှာရမည် | `4` |
 
-Tensor ပုံသဏ္ဍာန်များ —
+Array ပုံသဏ္ဍာန်များ —
 
 | ပုံသဏ္ဍာန် | အဓိပ္ပာယ် |
 |-----------|-----------|
@@ -54,7 +54,7 @@ dataset/blobs.csv   (သို့မဟုတ် make data)
         ▼  ပုံ + metrics                       (src/visualize.py, src/main.py)
   output/clusters.png
   output/inertia.png
-  output/result.pt
+  output/result.json
   output/metrics.json
 ```
 
@@ -62,7 +62,7 @@ dataset/blobs.csv   (သို့မဟုတ် make data)
 အမှတ်တိုင်း အနီးဆုံးအလံသို့ သွားသည်။ ထို့နောက် အလံကို အဖွဲ့ဝင်များ၏ အလယ်သို့ ရွှေ့သည်။ ထပ်လုပ်သည်။  
 အလံများသည် ထူထပ်သော တိမ်တိုက်များထဲသို့ ရွေ့ဝင်သွားသည်။
 
-**ဘာကြောင့် PyTorch လဲ?** အကွာအဝေးနှင့် mean များကို tensor လုပ်ဆောင်ချက်အဖြစ် မြင်နိုင်ရန် — `sklearn.cluster.KMeans` ကဲ့သို့ black box မဟုတ်။  
+**ဘာကြောင့် pure Python လဲ?** အကွာအဝေးနှင့် mean များကို list / loop အဖြစ် မြင်နိုင်ရန် — `sklearn.cluster.KMeans` ကဲ့သို့ black box မဟုတ်။  
 ဤနေရာတွင် neural net လေ့ကျင့်ခြင်း **မရှိ**။ k-means သည် gradient **မသုံး**။
 
 ---
@@ -132,7 +132,7 @@ X မှ မတူသော အတန်း n_clusters ခု ကျပန်း
   → centroids ပုံသဏ္ဍာန် (n_clusters, n_features)
 ```
 
-ကုဒ်: `_init_centroids` သည် `torch.randperm` + seed သုံး၍ ထပ်တူရအောင် လုပ်သည်။
+ကုဒ်: `_init_centroids` သည် `random.Random(seed)` သုံး၍ ထပ်တူရအောင် လုပ်သည်။
 
 Init ကံဆိုးလျှင် local optimum ရနိုင်သည်။ ဤ demo သည် data မှ ကျပန်းရွေးခြင်းဖြစ်ပြီး k-means++ မဟုတ်။
 
@@ -145,11 +145,11 @@ d²(i, cluster_idx) = feature တိုင်းပေါ် sum (x_i[feature] �
 label_i            = cluster များပေါ် argmin  d²(i, cluster_idx)
 ```
 
-`_pairwise_sq_dists` ရှိ tensor လှည့်ကွက် —
+`_assign_labels` / `_squared_distance` ရှိ nested loop —
 
 ```text
-X.unsqueeze(1)          →  (n_samples, 1, n_features)
-centroids.unsqueeze(0)  →  (1, n_clusters, n_features)
+for each point          →  (n_samples, 1, n_features)
+for each centroid  →  (1, n_clusters, n_features)
 ခြားနားချက်            →  (n_samples, n_clusters, n_features)
 n_features ပေါ် sum     →  (n_samples, n_clusters)   # squared distances
 n_clusters ပေါ် argmin  →  (n_samples,)              # labels
@@ -214,7 +214,7 @@ c1 = mean{(5,5),(5,6)} = (5, 5.5)
 | အမိန့် | လုပ်ဆောင်ချက် |
 |------|----------------|
 | `python3 src/main.py data` | `dataset/blobs.csv` (+ `centers.csv`) ထုတ် / သိမ်း |
-| `python3 src/main.py run --n-clusters 4` | fit လုပ်ပြီး ပုံ + `result.pt` + `metrics.json` |
+| `python3 src/main.py run --n-clusters 4` | fit လုပ်ပြီး ပုံ + `result.json` + `metrics.json` |
 
 `make run` သည် `run` ၏ အလွှာပါး wrapper ဖြစ်သည်။
 
@@ -228,7 +228,7 @@ Fit ပြီးနောက် `predict(X_new)` သည် အေးခဲထာ
 |------|-------------|
 | `output/clusters.png` | ခန့်မှန်း label အရ အရောင်၊ အနက် `X` = သင်ယူရသော centroids၊ အဖြူ စက်ဝိုင်း = true centers |
 | `output/inertia.png` | SSE vs iteration (ကျပြီး ပြားသင့်) |
-| `output/result.pt` | tensors: centroids, labels, history, … |
+| `output/result.json` | lists: centroids, labels, history, … |
 | `output/metrics.json` | `n_clusters`, `n_iters`, နောက်ဆုံး `inertia`, seed |
 
 Inertia က အဆင့်အနည်းငယ်အတွင်း (ဤ toy data တွင် မကြာခဏ ၃–၁၀) ပြင်းပြင်းကျပြီး ပြားသွားလျှင် အလံများ တိမ်ထဲ ရောက်ပြီးသားဟု ဆိုနိုင်သည်။

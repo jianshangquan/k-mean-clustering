@@ -1,6 +1,6 @@
-# K-means clustering (PyTorch)
+# K-means clustering (pure Python)
 
-Lloyd’s k-means on tensors: assign → mean update → repeat until centroids stop moving.
+Lloyd’s k-means on plain lists: assign → mean update → repeat until centroids stop moving.
 
 ```text
 X (n_samples, n_features)
@@ -8,6 +8,8 @@ X (n_samples, n_features)
   → labels
   → new centroids = mean(points in each cluster)
 ```
+
+No NumPy / PyTorch in `src/` — only the Python standard library (plus matplotlib for plots).
 
 ## Setup
 
@@ -38,7 +40,7 @@ Writes:
 
 - `output/clusters.png` — points colored by assignment + centroids
 - `output/inertia.png` — SSE vs iteration
-- `output/result.pt` — centroids, labels, history
+- `output/result.json` — centroids, labels, history
 - `output/metrics.json` — summary stats
 
 ## Notebook
@@ -74,8 +76,8 @@ make clean
 
 | Path | Description |
 |------|-------------|
-| `src/kmeans.py` | `KMeans` fit / predict on tensors |
-| `src/dataset.py` | blob generation + load/save |
+| `src/kmeans.py` | `KMeans` fit / predict on Python lists |
+| `src/dataset.py` | blob generation + CSV load/save |
 | `src/visualize.py` | cluster + inertia plots |
 | `src/main.py` | `data` / `run` CLI |
 | `src/config.py` | default paths and hyperparameters |

@@ -1,6 +1,6 @@
 # K-means Explain
 
-Step-by-step notes for this project’s **PyTorch Lloyd k-means** (blobs → assign/update → plots).
+Step-by-step notes for this project’s **pure-Python Lloyd k-means** (blobs → assign/update → plots).
 
 ## Languages
 

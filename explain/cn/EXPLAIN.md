@@ -1,6 +1,6 @@
-# K-means（PyTorch）— 完整逐步说明
+# K-means（纯 Python）— 完整逐步说明
 
-本文按本仓库的真实流程讲解：合成 blob 数据 → PyTorch 实现的 Lloyd k-means → 出图与指标。
+本文按本仓库的真实流程讲解：合成 blob 数据 → 纯 Python 实现的 Lloyd k-means → 出图与指标。
 
 这是**无监督聚类**：训练时不用类别标签。数据集里的真实标签只用于*画图对照*，看算法有没有找回那些团。
 
@@ -52,13 +52,13 @@ dataset/blobs.csv   （或 make data）
         ▼  图与指标                         (src/visualize.py, src/main.py)
   output/clusters.png
   output/inertia.png
-  output/result.pt
+  output/result.json
   output/metrics.json
 ```
 
 **直觉：** 给每个簇在空间里插一面“旗子”（质心）。每个点投靠最近的旗子。然后把旗子挪到成员的正中间。重复。旗子会漂进稠密的团块里。
 
-**为什么用 PyTorch？** 距离和均值都是可读的张量运算，不是黑盒的 `sklearn.cluster.KMeans`。这里**没有**神经网络训练；k-means **不用**梯度。
+**为什么用纯 Python？** 距离和均值都是可读的列表循环运算，不是黑盒的 `sklearn.cluster.KMeans`。这里**没有**神经网络训练；k-means **不用**梯度。
 
 ---
 
@@ -124,7 +124,7 @@ point = center + Normal(0, cluster_std²)   # 默认 std = 0.75
   → centroids 形状 (n_clusters, n_features)
 ```
 
-代码：`_init_centroids` 用 `torch.randperm` + seed，保证可复现。
+代码：`_init_centroids` 用 `random.Random(seed)`，保证可复现。
 
 初始化运气不好会影响结果（局部最优）。本演示是“从数据里随机抽”，不是 k-means++。
 
@@ -137,11 +137,11 @@ d²(i, cluster_idx) = 对每个特征求和 (x_i[feature] − c[cluster_idx][fea
 label_i            = 在各个簇上取 argmin  d²(i, cluster_idx)
 ```
 
-`_pairwise_sq_dists` 里的张量技巧：
+`_assign_labels` / `_squared_distance` 中的双重循环：
 
 ```text
-X.unsqueeze(1)          →  (n_samples, 1, n_features)
-centroids.unsqueeze(0)  →  (1, n_clusters, n_features)
+for each point          →  (n_samples, 1, n_features)
+for each centroid  →  (1, n_clusters, n_features)
 相减                    →  (n_samples, n_clusters, n_features)
 对 n_features 求和      →  (n_samples, n_clusters)   # 平方距离
 对 n_clusters 取 argmin →  (n_samples,)              # 标签
@@ -208,7 +208,7 @@ c1 = mean{(5,5),(5,6)} = (5, 5.5)
 | 命令 | 作用 |
 |------|------|
 | `python3 src/main.py data` | 生成 / 保存 `dataset/blobs.csv`（+ `centers.csv`） |
-| `python3 src/main.py run --n-clusters 4` | 拟合，写出图与 `result.pt`、`metrics.json` |
+| `python3 src/main.py run --n-clusters 4` | 拟合，写出图与 `result.json`、`metrics.json` |
 
 `make run` 是对 `run` 的薄封装。
 
@@ -222,7 +222,7 @@ c1 = mean{(5,5),(5,6)} = (5, 5.5)
 |------|------|
 | `output/clusters.png` | 按预测标签着色；黑色 `X` = 学到的质心；白圈 = 真实中心 |
 | `output/inertia.png` | SSE 随迭代（应先降后平） |
-| `output/result.pt` | 张量：centroids、labels、history 等 |
+| `output/result.json` | 列表：centroids、labels、history 等 |
 | `output/metrics.json` | `n_clusters`、`n_iters`、最终 `inertia`、seed |
 
 若 inertia 在几步内（玩具数据上常 3–10 步）急降后平台，说明旗子已经进了云团。

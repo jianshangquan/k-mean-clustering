@@ -1,19 +1,25 @@
-"""K-means clustering implemented with PyTorch tensors.
+"""K-means with plain Python lists (no NumPy / PyTorch).
 
-Lloyd’s k-means —
-  1) centroid များ စတင်
-  2) အမှတ်တိုင်းကို အနီးဆုံး centroid သို့ သတ်မှတ် (assign)
-  3) centroid ကို အဖွဲ့ဝင်များ၏ mean သို့ ရွှေ့ (update)
-  4) ရွေ့လျားမှု < tolerance သို့မဟုတ် max_iterations အထိ ထပ်လုပ်
-gradient / neural net မသုံး — tensor ဂဏန်းသင်္ချာသာ။
+Think of each point as a JS array of numbers:
+  point = [x0, x1]                 // 2 features
+  points = [[x0, x1], [x0, x1], ...]
+
+Algorithm (Lloyd):
+  1) pick starting centroids
+  2) assign every point to nearest centroid
+  3) move each centroid to the mean of its points
+  4) repeat until movement < tolerance (or hit maxIterations)
 """
 
 from __future__ import annotations
 
-import torch
+import math
+import random
 
 
 class KMeans:
+    """Like a JS class: `new KMeans({ nClusters: 4 })` then `.fit(points)`."""
+
     def __init__(
         self,
         n_clusters: int,
@@ -21,112 +27,202 @@ class KMeans:
         tolerance: float = 1e-4,
         seed: int | None = 42,
     ) -> None:
+        # constructor args (like JS constructor(options))
         if n_clusters < 1:
             raise ValueError("n_clusters must be >= 1")
-        self.n_clusters = n_clusters  # ရှာမည့် အုပ်စုအရေအတွက်
-        self.max_iterations = max_iterations  # iteration အများဆုံး
-        # tolerance — centroid max ရွေ့လျားမှု ဤအောက်ရောက်ရင် ရပ်
+
+        self.n_clusters = n_clusters
+        self.max_iterations = max_iterations
         self.tolerance = tolerance
-        self.seed = seed  # centroid စတင်ခြင်း ပြန်ထုတ်နိုင်ရန်
+        self.seed = seed
 
-        # fit() ပြီးမှ ပြည့်မည်
-        self.centroids: torch.Tensor | None = None  # (n_clusters, n_features)
-        self.labels_: torch.Tensor | None = None  # အမှတ်တိုင်း၏ cluster id
-        self.inertia_: float | None = None  # စုစုပေါင်း SSE (squared error)
-        self.n_iterations_: int = 0  # အမှန်တကယ် လုပ်ခဲ့သော iteration အရေအတွက်
-        self.history_: list[float] = []  # iteration တိုင်း၏ inertia
+        # filled after fit() — like instance fields set later
+        self.centroids: list[list[float]] | None = None
+        self.labels_: list[int] | None = None
+        self.inertia_: float | None = None
+        self.n_iterations_: int = 0
+        self.history_: list[float] = []
 
-    def _init_centroids(self, points: torch.Tensor) -> torch.Tensor:
-        """ဒေတာမှ ကျပန်းအမှတ် n_clusters ခုကို centroid အဖြစ် ရွေးသည်။"""
-        n_samples = points.shape[0]
-        generator = torch.Generator(device=points.device)
-        if self.seed is not None:
-            generator.manual_seed(self.seed)
-        sample_indices = torch.randperm(
-            n_samples, generator=generator, device=points.device
-        )[: self.n_clusters]
-        return points[sample_indices].clone()
+    def _copy_point(self, point: list[float]) -> list[float]:
+        # JS: point.slice()  — copy so later edits don't mutate the original
+        return point[:]
 
-    @staticmethod
-    def _pairwise_squared_distances(
-        points: torch.Tensor, centroids: torch.Tensor
-    ) -> torch.Tensor:
-        """အမှတ်တိုင်း ↔ centroid တိုင်း squared Euclidean အကွာအဝေး။
+    def _init_centroids(self, points: list[list[float]]) -> list[list[float]]:
+        """Pick n_clusters random points as starting centroids.
 
-        Broadcasting —
-          points:    (n_samples, 1, n_features)
-          centroids: (1, n_clusters, n_features)
-          ရလဒ်:     (n_samples, n_clusters)
+        JS idea:
+          const idxs = [...Array(points.length).keys()];
+          shuffle(idxs);
+          return idxs.slice(0, nClusters).map(i => points[i].slice());
         """
-        return ((points.unsqueeze(1) - centroids.unsqueeze(0)) ** 2).sum(dim=-1)
+        rng = random.Random(self.seed)
+        indices = list(range(len(points)))
+        rng.shuffle(indices)  # JS: Fisher–Yates shuffle
+
+        centroids: list[list[float]] = []
+        for i in range(self.n_clusters):
+            centroids.append(self._copy_point(points[indices[i]]))
+        return centroids
+
+    def _squared_distance(self, point_a: list[float], point_b: list[float]) -> float:
+        """(a0-b0)^2 + (a1-b1)^2 + ...
+
+        JS:
+          let sum = 0;
+          for (let i = 0; i < a.length; i++) sum += (a[i] - b[i]) ** 2;
+        """
+        total = 0.0
+        for i in range(len(point_a)):
+            diff = point_a[i] - point_b[i]
+            total += diff * diff
+        return total
+
+    def _assign_labels(
+        self,
+        points: list[list[float]],
+        centroids: list[list[float]],
+    ) -> tuple[list[int], float]:
+        """For each point, choose the closest centroid index.
+
+        Returns:
+          labels  — like JS: number[]  (one cluster id per point)
+          inertia — total squared error (sum of distance-to-assigned-centroid)
+        """
+        labels: list[int] = []
+        inertia = 0.0
+
+        for point in points:
+            # distances to every centroid (JS: centroids.map(c => dist(point, c)))
+            best_label = 0
+            best_distance = self._squared_distance(point, centroids[0])
+
+            for cluster_idx in range(1, len(centroids)):
+                distance = self._squared_distance(point, centroids[cluster_idx])
+                if distance < best_distance:
+                    best_distance = distance
+                    best_label = cluster_idx
+
+            labels.append(best_label)
+            inertia += best_distance
+
+        return labels, inertia
 
     def _update_centroids(
         self,
-        points: torch.Tensor,
-        cluster_labels: torch.Tensor,
-        centroids: torch.Tensor,
-    ) -> torch.Tensor:
-        """cluster တိုင်း၏ centroid ကို အဖွဲ့ဝင်များ၏ mean သို့ အသစ်တင်သည်။"""
-        new_centroids = centroids.clone()
+        points: list[list[float]],
+        labels: list[int],
+        old_centroids: list[list[float]],
+    ) -> list[list[float]]:
+        """New centroid = average of points assigned to that cluster.
+
+        JS idea:
+          members = points.filter((_, i) => labels[i] === clusterIdx)
+          mean = members[0].map((_, dim) =>
+            members.reduce((s, p) => s + p[dim], 0) / members.length
+          )
+        """
+        n_features = len(points[0])
+        new_centroids: list[list[float]] = []
+
         for cluster_idx in range(self.n_clusters):
-            in_cluster = cluster_labels == cluster_idx
-            if in_cluster.any():
-                new_centroids[cluster_idx] = points[in_cluster].mean(dim=0)
-            # empty cluster — အမှတ်မရှိ → centroid အဟောင်း ထားရှိ
+            # collect members of this cluster
+            members: list[list[float]] = []
+            for i in range(len(points)):
+                if labels[i] == cluster_idx:
+                    members.append(points[i])
+
+            if len(members) == 0:
+                # empty cluster -> keep old centroid (don't crash)
+                new_centroids.append(self._copy_point(old_centroids[cluster_idx]))
+                continue
+
+            # mean per feature dimension
+            mean_point: list[float] = []
+            for feature_idx in range(n_features):
+                total = 0.0
+                for member in members:
+                    total += member[feature_idx]
+                mean_point.append(total / len(members))
+
+            new_centroids.append(mean_point)
+
         return new_centroids
 
-    def fit(self, points: torch.Tensor) -> "KMeans":
-        """points ပေါ်တွင် assign → update ထပ်လုပ်ပြီး centroids / labels သိမ်းသည်။"""
-        if points.ndim != 2:
-            raise ValueError(
-                f"points must be 2D (n_samples, n_features), got shape {tuple(points.shape)}"
+    def _max_centroid_shift(
+        self,
+        old_centroids: list[list[float]],
+        new_centroids: list[list[float]],
+    ) -> float:
+        """Largest Euclidean move among all centroids (L2)."""
+        max_shift = 0.0
+        for i in range(len(old_centroids)):
+            # reuse squared distance, then sqrt -> real distance
+            shift = math.sqrt(
+                self._squared_distance(old_centroids[i], new_centroids[i])
             )
-        if points.shape[0] < self.n_clusters:
+            if shift > max_shift:
+                max_shift = shift
+        return max_shift
+
+    def fit(self, points: list[list[float]]) -> "KMeans":
+        """Train on points. Mutates this instance (like fitting a model in JS ML libs)."""
+        if points is None or len(points) == 0:
+            raise ValueError("points must be a non-empty array")
+
+        n_features = len(points[0])
+        for point in points:
+            if len(point) != n_features:
+                raise ValueError("all points must have the same number of features")
+
+        if len(points) < self.n_clusters:
             raise ValueError("Need at least n_clusters samples")
 
-        points = points.float()
-        centroids = self._init_centroids(points)
+        # clone to float lists (JS: points.map(p => p.map(Number)))
+        clean_points: list[list[float]] = []
+        for point in points:
+            clean_points.append([float(value) for value in point])
+
+        centroids = self._init_centroids(clean_points)
         self.history_ = []
 
-        cluster_labels = torch.empty(points.shape[0], dtype=torch.long, device=points.device)
+        labels: list[int] = []
         inertia = 0.0
 
         for iteration in range(1, self.max_iterations + 1):
-            # Assign — အနီးဆုံး centroid ၏ index = label
-            squared_distances = self._pairwise_squared_distances(points, centroids)
-            cluster_labels = squared_distances.argmin(dim=1)
-
-            # Update — အဖွဲ့ mean များဖြင့် centroid အသစ်
-            new_centroids = self._update_centroids(points, cluster_labels, centroids)
-
-            max_centroid_shift = (
-                torch.norm(new_centroids - centroids, dim=1).max().item()
-            )
-            # inertia = သတ်မှတ်ထားသော centroid သို့ squared error စုစုပေါင်း
-            inertia = (
-                squared_distances.gather(1, cluster_labels.unsqueeze(1)).sum().item()
-            )
+            # 1) assign
+            labels, inertia = self._assign_labels(clean_points, centroids)
+            # 2) update
+            new_centroids = self._update_centroids(clean_points, labels, centroids)
+            # 3) check movement
+            shift = self._max_centroid_shift(centroids, new_centroids)
             self.history_.append(inertia)
 
             centroids = new_centroids
             self.n_iterations_ = iteration
-            if max_centroid_shift < self.tolerance:
-                break
+
+            if shift < self.tolerance:
+                break  # converged
 
         self.centroids = centroids
-        self.labels_ = cluster_labels
+        self.labels_ = labels
         self.inertia_ = float(inertia)
-        return self
+        return self  # allow chaining: model.fit(points).predict(points)
 
-    def predict(self, points: torch.Tensor) -> torch.Tensor:
-        """သင်ယူပြီးသား centroids ဖြင့် label သာ ပြန်တွက် (ထပ်မ update)။"""
+    def predict(self, points: list[list[float]]) -> list[int]:
+        """Assign labels with frozen centroids (no more updates)."""
         if self.centroids is None:
             raise RuntimeError("Call fit() before predict()")
-        points = points.float()
-        return self._pairwise_squared_distances(points, self.centroids).argmin(dim=1)
 
-    def fit_predict(self, points: torch.Tensor) -> torch.Tensor:
-        """fit() လုပ်ပြီး labels_ ကို ချက်ချင်း ပြန်ပေးသည်။"""
+        clean_points: list[list[float]] = []
+        for point in points:
+            clean_points.append([float(value) for value in point])
+
+        labels, _inertia = self._assign_labels(clean_points, self.centroids)
+        return labels
+
+    def fit_predict(self, points: list[list[float]]) -> list[int]:
+        """fit() then return labels_ (JS: model.fit(X).labels)."""
         self.fit(points)
-        assert self.labels_ is not None
+        if self.labels_ is None:
+            raise RuntimeError("fit() did not produce labels")
         return self.labels_

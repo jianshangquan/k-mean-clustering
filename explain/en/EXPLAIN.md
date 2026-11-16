@@ -1,6 +1,6 @@
-# K-means (PyTorch) — full step-by-step explanation
+# K-means (pure Python) — full step-by-step explanation
 
-This document walks through **exactly** what this repo does: synthetic blobs → PyTorch Lloyd k-means → plots / metrics.
+This document walks through **exactly** what this repo does: synthetic blobs → pure-Python Lloyd k-means → plots / metrics.
 
 It is **unsupervised clustering**: there are no class labels used for training. True labels in the dataset exist only so we can *visualize* how well the algorithm recovered the blobs.
 
@@ -18,7 +18,7 @@ It is **unsupervised clustering**: there are no class labels used for training. 
 | `n_features` | how many numbers describe each point (columns / dimensions) | `2` |
 | `n_clusters` | how many groups the algorithm should find | `4` |
 
-Tensor shapes:
+Array shapes:
 
 | Shape | Meaning |
 |-------|---------|
@@ -52,13 +52,13 @@ dataset/blobs.csv   (or make data)
         ▼  plots + metrics                  (src/visualize.py, src/main.py)
   output/clusters.png
   output/inertia.png
-  output/result.pt
+  output/result.json
   output/metrics.json
 ```
 
 **Intuition:** pretend each cluster has a “flag” (centroid) planted in space. Every point joins the nearest flag. Then you move each flag to the middle of its members. Repeat. Flags drift into the dense clouds.
 
-**Why PyTorch?** So distances and means are plain tensor ops you can inspect — not a black-box `sklearn.cluster.KMeans`. There is **no** neural net training here; k-means does not use gradients.
+**Why pure Python?** So distances and means are plain loops/lists you can inspect — not a black-box `sklearn.cluster.KMeans`. There is **no** neural net training here; k-means does not use gradients.
 
 ---
 
@@ -124,7 +124,7 @@ pick n_clusters distinct random rows from X
   → centroids shape (n_clusters, n_features)
 ```
 
-Code: `_init_centroids` uses `torch.randperm` + seed so runs are reproducible.
+Code: `_init_centroids` uses `random.Random(seed)` so runs are reproducible.
 
 Bad luck on init can matter (local optima). This demo uses random-from-data, not k-means++.
 
@@ -137,11 +137,11 @@ d²(i, cluster_idx) = Σ over features (x_i[feature] − c[cluster_idx][feature]
 label_i            = argmin over clusters  d²(i, cluster_idx)
 ```
 
-Tensor trick in `_pairwise_sq_dists`:
+Nested loops in `_assign_labels` / `_squared_distance`:
 
 ```text
-X.unsqueeze(1)          →  (n_samples, 1, n_features)
-centroids.unsqueeze(0)  →  (1, n_clusters, n_features)
+for each point          →  (n_samples, 1, n_features)
+for each centroid  →  (1, n_clusters, n_features)
 difference              →  (n_samples, n_clusters, n_features)
 sum over n_features     →  (n_samples, n_clusters)   # squared distances
 argmin over n_clusters  →  (n_samples,)              # labels
@@ -208,7 +208,7 @@ Next assign usually keeps the same split → shift becomes tiny → stop.
 | Command | What it does |
 |---------|----------------|
 | `python3 src/main.py data` | generate / save `dataset/blobs.csv` (+ `centers.csv`) |
-| `python3 src/main.py run --n-clusters 4` | fit, write plots + `result.pt` + `metrics.json` |
+| `python3 src/main.py run --n-clusters 4` | fit, write plots + `result.json` + `metrics.json` |
 
 `make run` is a thin wrapper around `run`.
 
@@ -222,7 +222,7 @@ After fit, `predict(X_new)` only re-runs the **assign** step with frozen centroi
 |------|---------|
 | `output/clusters.png` | points colored by predicted label; black `X` = learned centroids; white circles = true centers |
 | `output/inertia.png` | SSE vs iteration (should drop then flatten) |
-| `output/result.pt` | tensors: centroids, labels, history, … |
+| `output/result.json` | lists: centroids, labels, history, … |
 | `output/metrics.json` | `n_clusters`, `n_iters`, final `inertia`, seed |
 
 If inertia falls sharply then plateaus within a few steps (often 3–10 on this toy data), that means the flags already sat inside the clouds.

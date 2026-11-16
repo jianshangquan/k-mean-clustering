@@ -1,20 +1,21 @@
-"""ပရောဂျက်တလွှား သုံးသော မူရင်းလမ်းကြောင်းများနှင့် hyperparameters။"""
+"""Project defaults — like a JS `config.js` / `constants.js` file."""
 
 from pathlib import Path
 
-# ဤဖိုင်၏ parent တစ်ဆင့်အပေါ် = repo root (k-mean-clustering/)
+# __file__ = this file's path (like import.meta.url in JS)
+# parents[1] = go up from src/ -> project root
 ROOT = Path(__file__).resolve().parents[1]
-DATASET_DIR = ROOT / "dataset"  # blobs.csv, centers.csv
-OUTPUT_DIR = ROOT / "output"  # plots, result.pt, metrics.json
+DATASET_DIR = ROOT / "dataset"  # folder for blobs.csv + centers.csv
+OUTPUT_DIR = ROOT / "output"  # folder for plots + result.json
 
-# --- Synthetic blob ဒေတာ မူရင်းများ (dataset.py) ---
-N_SAMPLES = 600  # n_samples — အမှတ်အရေအတွက်
-N_FEATURES = 2  # n_features — အမှတ်တစ်ခု၏ dimension (2 = scatter plot လုပ်နိုင်)
-N_TRUE_CLUSTERS = 4  # ဒေတာထုတ်သည့်အခါ စိုက်သော blob / true center အရေအတွက်
-CLUSTER_STD = 0.75  # blob တစ်ခုစီ၏ noise စံသွေဖည် (သေး → တင်းကျပ်၊ ကြီး → ပျံ့)
-SEED = 42  # ကျပန်းထုတ်ခြင်း ထပ်တူရအောင်
+# --- Fake dataset defaults (used by dataset.py) ---
+N_SAMPLES = 600  # how many points (like array.length)
+N_FEATURES = 2  # numbers per point: [x0, x1]  (2D chart)
+N_TRUE_CLUSTERS = 4  # how many real blobs we plant when generating data
+CLUSTER_STD = 0.75  # noise size around each center (bigger = fluffier cloud)
+SEED = 42  # random seed so results are repeatable
 
-# --- K-means မူရင်းများ (kmeans.py / main.py run) ---
-N_CLUSTERS = 4  # n_clusters — algorithm က ရှာမည့် အုပ်စုအရေအတွက် (true clusters နှင့် မတူနိုင်)
-MAX_ITERS = 100  # iteration အများဆုံး
-TOL = 1e-4  # tolerance — centroid max ရွေ့လျားမှု ဤအောက်ရောက်ရင် ရပ်
+# --- K-means defaults (used by kmeans.py / main.py) ---
+N_CLUSTERS = 4  # how many groups the algorithm should find
+MAX_ITERS = 100  # stop after this many loops even if not converged
+TOL = 1e-4  # stop when centroids move less than this (tolerance)

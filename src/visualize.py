@@ -1,38 +1,52 @@
-"""Plot clusters and inertia curve."""
+"""Draw charts with matplotlib. Inputs are plain JS-like arrays."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-import torch
 
 
 def plot_clusters(
-    X: torch.Tensor,
-    labels: torch.Tensor,
-    centroids: torch.Tensor,
+    points: list[list[float]],
+    labels: list[int],
+    centroids: list[list[float]],
     path: Path,
     title: str = "K-means clusters",
-    true_centers: torch.Tensor | None = None,
+    true_centers: list[list[float]] | None = None,
 ) -> None:
-    X_np = X[:, :2].detach().cpu().numpy()
-    labels_np = labels.detach().cpu().numpy()
-    centroids_np = centroids[:, :2].detach().cpu().numpy()
+    """Scatter plot of points colored by cluster id.
+
+    JS mental model:
+      xs = points.map(p => p[0])
+      ys = points.map(p => p[1])
+      plot.scatter(xs, ys, { color: labels })
+    """
+    xs: list[float] = []
+    ys: list[float] = []
+    for point in points:
+        xs.append(point[0])
+        ys.append(point[1])
+
+    centroid_xs: list[float] = []
+    centroid_ys: list[float] = []
+    for centroid in centroids:
+        centroid_xs.append(centroid[0])
+        centroid_ys.append(centroid[1])
 
     fig, ax = plt.subplots(figsize=(7, 6))
     scatter = ax.scatter(
-        X_np[:, 0],
-        X_np[:, 1],
-        c=labels_np,
+        xs,
+        ys,
+        c=labels,
         cmap="tab10",
         s=18,
         alpha=0.75,
         linewidths=0,
     )
     ax.scatter(
-        centroids_np[:, 0],
-        centroids_np[:, 1],
+        centroid_xs,
+        centroid_ys,
         c="black",
         marker="X",
         s=160,
@@ -40,11 +54,16 @@ def plot_clusters(
         label="centroids",
         zorder=5,
     )
+
     if true_centers is not None:
-        tc = true_centers[:, :2].detach().cpu().numpy()
+        true_xs: list[float] = []
+        true_ys: list[float] = []
+        for center in true_centers:
+            true_xs.append(center[0])
+            true_ys.append(center[1])
         ax.scatter(
-            tc[:, 0],
-            tc[:, 1],
+            true_xs,
+            true_ys,
             c="white",
             edgecolors="black",
             marker="o",
@@ -52,9 +71,10 @@ def plot_clusters(
             label="true centers",
             zorder=4,
         )
+
     ax.set_title(title)
-    ax.set_xlabel("x1")
-    ax.set_ylabel("x2")
+    ax.set_xlabel("x0")
+    ax.set_ylabel("x1")
     ax.legend(loc="best")
     fig.colorbar(scatter, ax=ax, label="cluster")
     fig.tight_layout()
@@ -64,8 +84,10 @@ def plot_clusters(
 
 
 def plot_inertia(history: list[float], path: Path) -> None:
+    """Line chart of SSE vs iteration (should go down then flatten)."""
     fig, ax = plt.subplots(figsize=(6, 4))
-    ax.plot(range(1, len(history) + 1), history, marker="o", linewidth=1.5)
+    iterations = list(range(1, len(history) + 1))
+    ax.plot(iterations, history, marker="o", linewidth=1.5)
     ax.set_title("Inertia over iterations")
     ax.set_xlabel("iteration")
     ax.set_ylabel("inertia (SSE)")
