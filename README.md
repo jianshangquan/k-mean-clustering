@@ -11,6 +11,10 @@ X (n_samples, n_features)
 
 No NumPy / PyTorch in `src/` — only the Python standard library (plus matplotlib for plots).
 
+## Tutorial
+
+Video walkthrough: [K-means clustering (YouTube)](https://www.youtube.com/watch?v=3RAEwPiZkkw)
+
 ## Setup
 
 ```bash

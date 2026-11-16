@@ -1,14 +1,14 @@
-"""K-means with plain Python lists (no NumPy / PyTorch).
+"""Pure Python list များဖြင့် K-means (NumPy / PyTorch မသုံး)။
 
-Think of each point as a JS array of numbers:
-  point = [x0, x1]                 // 2 features
+အမှတ်တစ်ခု = ဂဏန်း list —
+  point = [x0, x1]                    # feature ၂ ခု
   points = [[x0, x1], [x0, x1], ...]
 
-Algorithm (Lloyd):
-  1) pick starting centroids
-  2) assign every point to nearest centroid
-  3) move each centroid to the mean of its points
-  4) repeat until movement < tolerance (or hit maxIterations)
+Lloyd algorithm —
+  1) centroid များ စတင်ရွေး
+  2) အမှတ်တိုင်းကို အနီးဆုံး centroid သို့ သတ်မှတ် (assign)
+  3) centroid ကို အဖွဲ့ဝင်များ၏ mean သို့ ရွှေ့ (update)
+  4) ရွေ့လျားမှု < tolerance (သို့မဟုတ် max_iterations) အထိ ထပ်လုပ်
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import random
 
 
 class KMeans:
-    """Like a JS class: `new KMeans({ nClusters: 4 })` then `.fit(points)`."""
+    """K-means မော်ဒယ် — fit() ဖြင့် လေ့ကျင့်၊ predict() ဖြင့် label ခန့်မှန်း။"""
 
     def __init__(
         self,
@@ -27,37 +27,31 @@ class KMeans:
         tolerance: float = 1e-4,
         seed: int | None = 42,
     ) -> None:
-        # constructor args (like JS constructor(options))
+        # constructor parameters
         if n_clusters < 1:
             raise ValueError("n_clusters must be >= 1")
 
-        self.n_clusters = n_clusters
-        self.max_iterations = max_iterations
-        self.tolerance = tolerance
-        self.seed = seed
+        self.n_clusters = n_clusters  # ရှာမည့် အုပ်စုအရေအတွက်
+        self.max_iterations = max_iterations  # iteration အများဆုံး
+        self.tolerance = tolerance  # centroid ရွေ့လျားမှု ရပ်တန့်စံ
+        self.seed = seed  # စတင်ရွေးချယ်မှု ပြန်ထုတ်နိုင်ရန်
 
-        # filled after fit() — like instance fields set later
-        self.centroids: list[list[float]] | None = None
-        self.labels_: list[int] | None = None
-        self.inertia_: float | None = None
-        self.n_iterations_: int = 0
-        self.history_: list[float] = []
+        # fit() ပြီးမှ ပြည့်မည်
+        self.centroids: list[list[float]] | None = None  # သင်ယူပြီး centroid များ
+        self.labels_: list[int] | None = None  # အမှတ်တိုင်း၏ cluster id
+        self.inertia_: float | None = None  # စုစုပေါင်း squared error (SSE)
+        self.n_iterations_: int = 0  # အမှန်တကယ် လုပ်ခဲ့သော iteration
+        self.history_: list[float] = []  # iteration တိုင်း၏ inertia
 
     def _copy_point(self, point: list[float]) -> list[float]:
-        # JS: point.slice()  — copy so later edits don't mutate the original
+        # မူရင်း list မပြောင်းစေရန် ကော်ပီယူ (JS: point.slice())
         return point[:]
 
     def _init_centroids(self, points: list[list[float]]) -> list[list[float]]:
-        """Pick n_clusters random points as starting centroids.
-
-        JS idea:
-          const idxs = [...Array(points.length).keys()];
-          shuffle(idxs);
-          return idxs.slice(0, nClusters).map(i => points[i].slice());
-        """
+        """ဒေတာမှ ကျပန်းအမှတ် n_clusters ခုကို စတင် centroid အဖြစ် ရွေးသည်။"""
         rng = random.Random(self.seed)
         indices = list(range(len(points)))
-        rng.shuffle(indices)  # JS: Fisher–Yates shuffle
+        rng.shuffle(indices)  # အညွှန်းများကို ရောမွှေ
 
         centroids: list[list[float]] = []
         for i in range(self.n_clusters):
@@ -65,11 +59,9 @@ class KMeans:
         return centroids
 
     def _squared_distance(self, point_a: list[float], point_b: list[float]) -> float:
-        """(a0-b0)^2 + (a1-b1)^2 + ...
+        """Squared Euclidean အကွာအဝေး — (a0−b0)² + (a1−b1)² + …
 
-        JS:
-          let sum = 0;
-          for (let i = 0; i < a.length; i++) sum += (a[i] - b[i]) ** 2;
+        အနီးဆုံးရွေးရန် sqrt မလို (အဆင့်သတ်မှတ်ခြင်း အတူတူ)။
         """
         total = 0.0
         for i in range(len(point_a)):
@@ -82,28 +74,30 @@ class KMeans:
         points: list[list[float]],
         centroids: list[list[float]],
     ) -> tuple[list[int], float]:
-        """For each point, choose the closest centroid index.
+        """အမှတ်တိုင်းကို အနီးဆုံး centroid သို့ သတ်မှတ်သည်။
 
-        Returns:
-          labels  — like JS: number[]  (one cluster id per point)
-          inertia — total squared error (sum of distance-to-assigned-centroid)
+        ပြန်ပေး —
+          labels  — အမှတ်တိုင်း၏ cluster id
+          inertia — assigned centroid သို့ squared error စုစုပေါင်း
         """
         labels: list[int] = []
         inertia = 0.0
 
         for point in points:
-            # distances to every centroid (JS: centroids.map(c => dist(point, c)))
+            # ပထမဆုံး centroid 0 ကို အနီးဆုံးဟု ယူဆ၊ ကျန်များကို စစ်
+            # "အနီးဆုံး" = squared Euclidean အသေးဆုံး (sqrt မလို)
             best_label = 0
             best_distance = self._squared_distance(point, centroids[0])
 
+            # ဤအမှတ်ကို centroid အားလုံးနှင့် နှိုင်းယှဉ်၊ အနီးဆုံးကို ထား
             for cluster_idx in range(1, len(centroids)):
                 distance = self._squared_distance(point, centroids[cluster_idx])
                 if distance < best_distance:
                     best_distance = distance
-                    best_label = cluster_idx
+                    best_label = cluster_idx  # ပိုနီး → ဤအုပ်စုသို့ သတ်မှတ်
 
-            labels.append(best_label)
-            inertia += best_distance
+            labels.append(best_label)  # ဤအမှတ်၏ cluster id
+            inertia += best_distance  # စုစုပေါင်း SSE ထဲသို့ ပေါင်း
 
         return labels, inertia
 
@@ -113,30 +107,23 @@ class KMeans:
         labels: list[int],
         old_centroids: list[list[float]],
     ) -> list[list[float]]:
-        """New centroid = average of points assigned to that cluster.
-
-        JS idea:
-          members = points.filter((_, i) => labels[i] === clusterIdx)
-          mean = members[0].map((_, dim) =>
-            members.reduce((s, p) => s + p[dim], 0) / members.length
-          )
-        """
+        """cluster တိုင်း၏ centroid အသစ် = အဖွဲ့ဝင်များ၏ mean။"""
         n_features = len(points[0])
         new_centroids: list[list[float]] = []
 
         for cluster_idx in range(self.n_clusters):
-            # collect members of this cluster
+            # ဤ cluster သို့ သတ်မှတ်ထားသော အမှတ်များကို စု
             members: list[list[float]] = []
             for i in range(len(points)):
                 if labels[i] == cluster_idx:
                     members.append(points[i])
 
             if len(members) == 0:
-                # empty cluster -> keep old centroid (don't crash)
+                # အလွတ် cluster → centroid အဟောင်း ထား (မပျက်စီးစေရန်)
                 new_centroids.append(self._copy_point(old_centroids[cluster_idx]))
                 continue
 
-            # mean per feature dimension
+            # feature တိုင်း၏ ပျမ်းမျှ
             mean_point: list[float] = []
             for feature_idx in range(n_features):
                 total = 0.0
@@ -153,10 +140,10 @@ class KMeans:
         old_centroids: list[list[float]],
         new_centroids: list[list[float]],
     ) -> float:
-        """Largest Euclidean move among all centroids (L2)."""
+        """centroid များအနက် အကြီးဆုံး Euclidean ရွေ့လျားမှု (L2)။"""
         max_shift = 0.0
         for i in range(len(old_centroids)):
-            # reuse squared distance, then sqrt -> real distance
+            # squared distance ယူပြီး sqrt → တကယ့် အကွာအဝေး
             shift = math.sqrt(
                 self._squared_distance(old_centroids[i], new_centroids[i])
             )
@@ -165,7 +152,7 @@ class KMeans:
         return max_shift
 
     def fit(self, points: list[list[float]]) -> "KMeans":
-        """Train on points. Mutates this instance (like fitting a model in JS ML libs)."""
+        """points ပေါ်တွင် assign → update ထပ်လုပ်ပြီး မော်ဒယ်ကို သိမ်းသည်။"""
         if points is None or len(points) == 0:
             raise ValueError("points must be a non-empty array")
 
@@ -177,7 +164,7 @@ class KMeans:
         if len(points) < self.n_clusters:
             raise ValueError("Need at least n_clusters samples")
 
-        # clone to float lists (JS: points.map(p => p.map(Number)))
+        # float list အဖြစ် ကော်ပီယူ
         clean_points: list[list[float]] = []
         for point in points:
             clean_points.append([float(value) for value in point])
@@ -189,11 +176,11 @@ class KMeans:
         inertia = 0.0
 
         for iteration in range(1, self.max_iterations + 1):
-            # 1) assign
+            # ၁) assign — အနီးဆုံး centroid သို့ သတ်မှတ်
             labels, inertia = self._assign_labels(clean_points, centroids)
-            # 2) update
+            # ၂) update — mean သို့ ရွှေ့
             new_centroids = self._update_centroids(clean_points, labels, centroids)
-            # 3) check movement
+            # ၃) ရွေ့လျားမှု စစ်
             shift = self._max_centroid_shift(centroids, new_centroids)
             self.history_.append(inertia)
 
@@ -201,15 +188,15 @@ class KMeans:
             self.n_iterations_ = iteration
 
             if shift < self.tolerance:
-                break  # converged
+                break  # တည်ငြိမ်ပြီ → ရပ်
 
         self.centroids = centroids
         self.labels_ = labels
         self.inertia_ = float(inertia)
-        return self  # allow chaining: model.fit(points).predict(points)
+        return self  # chaining လုပ်နိုင် — model.fit(points).predict(...)
 
     def predict(self, points: list[list[float]]) -> list[int]:
-        """Assign labels with frozen centroids (no more updates)."""
+        """သင်ယူပြီးသား centroids ဖြင့် label သာ ပြန်တွက် (ထပ်မ update)။"""
         if self.centroids is None:
             raise RuntimeError("Call fit() before predict()")
 
@@ -221,7 +208,7 @@ class KMeans:
         return labels
 
     def fit_predict(self, points: list[list[float]]) -> list[int]:
-        """fit() then return labels_ (JS: model.fit(X).labels)."""
+        """fit() လုပ်ပြီး labels_ ကို ချက်ချင်း ပြန်ပေးသည်။"""
         self.fit(points)
         if self.labels_ is None:
             raise RuntimeError("fit() did not produce labels")

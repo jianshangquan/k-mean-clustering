@@ -1,10 +1,10 @@
-"""Create / load synthetic blob data as plain JS-like arrays.
+"""Synthetic blob ဒေတာ ထုတ် / CSV သိမ်း / ဖတ်။
 
-Point shape (JS):
-  type Point = number[];          // e.g. [x0, x1]
-  type Points = Point[];          // e.g. [[0.1, 2.3], ...]
+အမှတ်ပုံစံ —
+  point  = [x0, x1]                 # ဥပမာ 2D
+  points = [[0.1, 2.3], ...]
 
-We save CSV so you can open it in Excel / Numbers too.
+true labels သည် k-means လေ့ကျင့်ရန် မဟုတ် — ပုံဆွဲ နှိုင်းယှဉ်ရန်သာ။
 """
 
 from __future__ import annotations
@@ -23,8 +23,8 @@ from config import (
     SEED,
 )
 
-BLOBS_CSV = "blobs.csv"  # points + label
-CENTERS_CSV = "centers.csv"  # true generating centers
+BLOBS_CSV = "blobs.csv"  # အမှတ်များ + label
+CENTERS_CSV = "centers.csv"  # စစ်မှန် generating centers
 
 
 def generate_blobs(
@@ -34,34 +34,30 @@ def generate_blobs(
     cluster_std: float = CLUSTER_STD,
     seed: int = SEED,
 ) -> tuple[list[list[float]], list[int], list[list[float]]]:
-    """Make Gaussian blobs and return (points, trueLabels, trueCenters).
+    """Gaussian blob များ ထုတ်ပြီး (points, labels, centers) ပြန်ပေးသည်။
 
-    JS return shape:
-      {
-        points: number[][],   // length = n_samples
-        labels: number[],     // true blob id (for plotting only)
-        centers: number[][],  // length = n_clusters
-      }
+    ပြန်ပေး —
+      points  — အမှတ်များ (အရှည် = n_samples)
+      labels  — စစ်မှန် blob id (ပုံအတွက်သာ)
+      centers — စစ်မှန် generating centers (အရှည် = n_clusters)
     """
     rng = random.Random(seed)
 
-    # place centers evenly on a circle (nice 2D layout)
-    # JS: for (let i = 0; i < nClusters; i++) angle = 2*Math.PI*i/nClusters
+    # true centers ကို စက်ဝိုင်းပေါ်တွင် ညီညီခွဲထား (2D အတွက် သင့်တော်)
     centers: list[list[float]] = []
     radius = 4.0
     for i in range(n_clusters):
         angle = 2 * math.pi * i / n_clusters
         center = [radius * math.cos(angle), radius * math.sin(angle)]
 
-        # if more than 2 features, pad with small random noise dims
+        # n_features > 2 ဆိုလျှင် အပို dimension များကို ကျပန်း pad
         if n_features > 2:
             for _ in range(n_features - 2):
                 center.append(rng.gauss(0.0, 0.5))
 
         centers.append(center[:n_features])
 
-    # split samples across clusters as evenly as possible
-    # JS: const base = Math.floor(nSamples / nClusters)
+    # အမှတ်များကို cluster တိုင်းသို့ မျှတစွာ ခွဲဝေ
     counts = [n_samples // n_clusters] * n_clusters
     leftover = n_samples % n_clusters
     for i in range(leftover):
@@ -79,10 +75,9 @@ def generate_blobs(
                 noise = rng.gauss(0.0, cluster_std)
                 point.append(centers[cluster_idx][feature_idx] + noise)
             points.append(point)
-            labels.append(cluster_idx)
+            labels.append(cluster_idx)  # ဤအမှတ်၏ စစ်မှန် blob id
 
-    # shuffle so clusters are not contiguous in the array
-    # JS: shuffle indices, then remap
+    # အတန်းအစီအစဉ် ရောမွှေ (cluster တုံးမဖြစ်စေရန်)
     order = list(range(n_samples))
     rng.shuffle(order)
 
@@ -96,7 +91,7 @@ def generate_blobs(
 
 
 def _feature_header(n_features: int, with_label: bool) -> list[str]:
-    # JS: Array.from({length: nFeatures}, (_, i) => `x${i}`)
+    """CSV header — x0,x1,... (+ label optional)။"""
     cols: list[str] = []
     for i in range(n_features):
         cols.append(f"x{i}")
@@ -111,7 +106,7 @@ def save_dataset(
     centers: list[list[float]],
     path: Path | None = None,
 ) -> Path:
-    """Write points+labels to blobs.csv and centers to centers.csv."""
+    """အမှတ်+label → blobs.csv၊ true centers → centers.csv။"""
     DATASET_DIR.mkdir(parents=True, exist_ok=True)
     path = path or (DATASET_DIR / BLOBS_CSV)
     centers_path = path.with_name(CENTERS_CSV)
@@ -141,7 +136,7 @@ def save_dataset(
 def load_dataset(
     path: Path | None = None,
 ) -> tuple[list[list[float]], list[int], list[list[float]]]:
-    """Read CSV files back into arrays (like JSON.parse, but for CSV)."""
+    """CSV နှစ်ဖိုင်မှ (points, labels, centers) ပြန်ဖတ်သည်။"""
     path = path or (DATASET_DIR / BLOBS_CSV)
     centers_path = path.with_name(CENTERS_CSV)
 
@@ -157,7 +152,7 @@ def load_dataset(
 
     points: list[list[float]] = []
     labels: list[int] = []
-    for row in rows[1:]:  # skip header
+    for row in rows[1:]:  # header ကျော်
         point: list[float] = []
         for value in row[:-1]:
             point.append(float(value))
@@ -183,13 +178,11 @@ def ensure_dataset(
     force: bool = False,
     **kwargs,
 ) -> tuple[list[list[float]], list[int], list[list[float]]]:
-    """If CSV exists and force=false -> load; else generate + save.
+    """CSV ရှိပြီး force=False → ဖတ်; မဟုတ်ရင် ထုတ်ပြီး သိမ်း။
 
-    JS idea:
-      if (fs.existsSync(path) && !force) return load();
-      const data = generate();
-      save(data);
-      return data;
+    လုပ်ပုံ —
+      ဖိုင်ရှိပြီး force မဟုတ် → load_dataset()
+      မဟုတ်ရင် generate_blobs() → save_dataset() → ပြန်ပေး
     """
     path = DATASET_DIR / BLOBS_CSV
     centers_path = DATASET_DIR / CENTERS_CSV
